@@ -3,6 +3,7 @@ import { requirePageUser } from "@/lib/auth/page";
 import { qualityReport } from "@/lib/quality/report";
 import { listVacancies } from "@/lib/vacancy/service";
 import { NoAccess } from "../no-access";
+import { StaffHeader } from "../staff-header";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export default async function QualityPage() {
   return (
     <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
       <div>
-        <Link href="/staff" className="text-sm text-teal-700 underline dark:text-teal-400">← ภาพรวม</Link>
+        <StaffHeader email={user.email} role={user.role} />
         <h1 className="mt-2 text-xl font-semibold">รายงานนำเข้าและคุณภาพข้อมูล</h1>
         {q.batch && (
           <p className="text-sm text-slate-500">

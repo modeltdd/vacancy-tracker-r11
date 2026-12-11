@@ -62,6 +62,7 @@ export function makeHandlers(deps: HandlerDeps) {
           flagged: q.get("flagged") === "1",
           limit: intParam(q.get("limit")),
           offset: intParam(q.get("offset")),
+          q: q.get("q") ?? undefined,
         });
         return jsonResponse(200, { items });
       } catch (e) {

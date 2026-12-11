@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth/page";
-import { AccessError, getVacancy } from "@/lib/vacancy/service";
+import { AccessError, getVacancy, masterOptions } from "@/lib/vacancy/service";
 import { NoAccess } from "../../no-access";
+import { StaffHeader } from "../../staff-header";
+import { ProgressForm } from "./progress-form";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +12,8 @@ type Flag = { id: string; flag_type: string; label_th: string; severity: string;
 
 export default async function VacancyDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { db, user } = await requirePageUser();
-  if (!user) return <NoAccess />;
+  const { db, user, identity } = await requirePageUser();
+  if (!user) return <NoAccess email={identity.email} />;
   let v: Awaited<ReturnType<typeof getVacancy>>;
   try {
     v = await getVacancy(db, user, id);
@@ -21,6 +23,8 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
     throw e;
   }
   const row = v as Record<string, unknown>;
+  const { steps, durations } = await masterOptions(db);
+  const history = (row.history as { field: string; old_value: string | null; new_value: string | null; reason: string | null; changed_at: string; changed_by: string | null }[]) ?? [];
   const flags = (v.flags as Flag[]) ?? [];
   const review = flags.filter((f) => f.severity === "review");
   const info = flags.filter((f) => f.severity === "info");
@@ -34,7 +38,7 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 px-6 py-10">
-      <Link href="/staff" className="text-sm text-teal-700 underline dark:text-teal-400">← ภาพรวม</Link>
+      <StaffHeader email={user.email} role={user.role} />
       <h1 className="text-xl font-semibold">ตำแหน่งเลขที่ {String(row.position_no ?? "—")}</h1>
       <p className="text-sm text-slate-500">ที่มา: ชีต “{String(row.sheet_name)}” แถว {String(row.sheet_row_no)}</p>
 
@@ -79,7 +83,40 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
           {field("กำหนดเสร็จ", row.due_status_th)}
           {field("หมายเหตุ (Z)", row.note)}
         </dl>
-        <p className="mt-3 text-xs text-slate-500">การแก้ไขผ่านหน้าจอจะทำใน REGI-6 (ตอนนี้แก้ได้ผ่าน API)</p>
+      </section>
+
+      <section className="rounded-xl bg-white p-4 dark:bg-slate-900">
+        <h2 className="mb-3 font-semibold">แก้ไขความคืบหน้า</h2>
+        <ProgressForm
+          vacancyId={id}
+          version={Number(row.version)}
+          initial={{
+            step_id: (row.step_id as number | null) ?? null,
+            duration_id: (row.duration_id as number | null) ?? null,
+            proposal_date: (row.proposal_date as string | null) ?? null,
+            effective_date: (row.effective_date as string | null) ?? null,
+            note: (row.note as string | null) ?? null,
+          }}
+          steps={steps}
+          durations={durations}
+        />
+        <p className="mt-2 text-xs text-slate-500">ฉบับทดลอง: ช่องวันที่ยังแสดงเป็น ค.ศ. (ปฏิทิน พ.ศ. ทำใน REGI-6)</p>
+      </section>
+
+      <section className="rounded-xl bg-white p-4 dark:bg-slate-900">
+        <h2 className="mb-2 font-semibold">ประวัติการแก้ไข ({history.length})</h2>
+        {history.length === 0 ? (
+          <p className="text-sm text-slate-500">ยังไม่มีการแก้ไข</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {history.map((h, i) => (
+              <li key={i}>
+                <span className="text-slate-500">{h.changed_at.slice(0, 19)} · {h.changed_by ?? "?"}</span> · {h.field}:{" "}
+                {h.old_value ?? "(ว่าง)"} → {h.new_value ?? "(ว่าง)"}{h.reason ? ` · ${h.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </main>
   );

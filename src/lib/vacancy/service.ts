@@ -37,6 +37,8 @@ export interface ListFilters {
   provinceId?: number;
   stepGroup?: string; // step_group.code, or 'none'
   flagged?: boolean;
+  /** search position number or unit name */
+  q?: string;
   limit?: number;
   offset?: number;
 }
@@ -61,6 +63,10 @@ export async function listVacancies(
   }
   if (f.flagged) where.push(`exists (select 1 from review_flag rf join flag_type ft on ft.code = rf.flag_type
                                      where rf.vacancy_id = v.id and rf.status = 'open' and ft.severity = 'review')`);
+  if (f.q && f.q.trim()) {
+    params.push(`%${f.q.trim().replace(/[\\%_]/g, (m) => "\\" + m)}%`);
+    where.push(`(v.position_no ilike $${params.length} or u.name ilike $${params.length})`);
+  }
   params.push(Math.min(f.limit ?? 100, 1000), f.offset ?? 0);
   return db.query<VacancyListItem>(
     `select v.id, v.position_no, pr.name as province, u.name as unit_name, jl.name as job_line,
@@ -122,7 +128,13 @@ export async function getVacancy(db: Queryable, user: AppUser, vacancyId: string
      where rf.vacancy_id = $1 order by rf.created_at`,
     [vacancyId],
   );
-  return { ...row, flags };
+  const history = await db.query(
+    `select cl.field, cl.old_value, cl.new_value, cl.reason, cl.changed_at::text, au.email as changed_by
+     from change_log cl left join app_user au on au.id = cl.changed_by
+     where cl.vacancy_id = $1 order by cl.changed_at desc, cl.id desc limit 100`,
+    [vacancyId],
+  );
+  return { ...row, flags, history };
 }
 
 /** Count per step group within the user's scope (or the whole data set when user is null). */
@@ -218,4 +230,23 @@ export async function updateProgress(db: Db, user: AppUser, vacancyId: string, b
     );
     return { changed, version };
   });
+}
+
+/** Provinces the user may see (for filter dropdowns). */
+export async function provincesInScope(db: Queryable, user: AppUser) {
+  const scope = scopePredicate(user, 1);
+  return db.query<{ id: number; name: string; n: number }>(
+    `select pr.id, pr.name, count(*)::int n from vacancy v join province pr on pr.id = v.province_id
+     where ${scope.sql} group by pr.id, pr.name order by pr.name`,
+    scope.params,
+  );
+}
+
+export async function masterOptions(db: Queryable) {
+  const steps = await db.query<{ id: number; label: string; group_label: string; group_id: number }>(
+    `select s.id, s.label, g.label as group_label, g.id as group_id from step s join step_group g on g.id = s.group_id
+     order by g.sort_order, s.sort_order`);
+  const durations = await db.query<{ id: number; label: string }>(`select id, label from duration order by sort_order`);
+  const groups = await db.query<{ code: string; label: string }>(`select code, label from step_group order by sort_order`);
+  return { steps, durations, groups };
 }
