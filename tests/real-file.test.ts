@@ -9,7 +9,10 @@ import type { Db } from "../src/lib/db";
 import { importWorkbook, sha256, type ImportResult } from "../src/lib/import/load";
 import { parseWorkbook, type ParsedWorkbook } from "../src/lib/import/workbook";
 import { countByStepGroup } from "../src/lib/vacancy/service";
+import { qualityReport } from "../src/lib/quality/report";
+import { COLUMNS } from "../src/lib/import/workbook";
 import { freshDb } from "./helpers/db";
+import { readSheetXml } from "./helpers/xlsx-xml";
 
 const file = process.env.SOURCE_XLSX;
 
@@ -41,22 +44,64 @@ describe.skipIf(!file)("real source workbook", () => {
       conflicting_status: 1,
       no_position_no: 2,
       nonnumeric_row_label: 1,
-      non_date_value: 309,
+      non_date_value: 352, // cells: V 43 + W 309
     });
     expect(result.vacanciesWithReviewFlag).toBe(15);
   });
 
-  it("raw A–Z of 20 random rows equals the workbook", async () => {
-    let seed = 2570;
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
-    const sample = new Set<number>();
-    while (sample.size < 20) sample.add(wb.rows[Math.floor(rnd() * wb.rows.length)].sheetRowNo);
-    // also re-read the file independently so the comparison is not against the same in-memory object
-    const fresh = await parseWorkbook(file!);
-    for (const n of sample) {
-      const [s] = await db.query<{ raw: unknown }>(`select raw from source_row where sheet_row_no = $1`, [n]);
-      expect(s.raw).toEqual(fresh.rows.find((r) => r.sheetRowNo === n)!.raw);
+  it("raw A–Z of every row equals the sheet XML read independently (no exceljs)", async () => {
+    const xml = readSheetXml(file!, wb.sheetName);
+    const stored = await db.query<{ sheet_row_no: number; raw: Record<string, { t: string; v: unknown; f?: string }> }>(
+      `select sheet_row_no, raw from source_row order by sheet_row_no`);
+    expect(stored).toHaveLength(510);
+    let compared = 0;
+    for (const { sheet_row_no: n, raw } of stored) {
+      for (const col of COLUMNS) {
+        const x = xml.get(`${col}${n}`);
+        const r = raw[col];
+        const xEmpty = !x || (x.value === null && x.formula === null);
+        if (xEmpty) {
+          expect(r, `${col}${n}`).toBeUndefined();
+          continue;
+        }
+        compared++;
+        expect(r, `${col}${n}`).toBeDefined();
+        if (x!.formula !== null) {
+          expect(r.t).toBe("formula");
+          if (x!.formula) expect(r.f).toBe(x!.formula);
+          else expect(r.f).toMatch(/^shared:/);
+          expect(String(r.v)).toBe(x!.value);
+        } else if (x!.type === "n") {
+          expect(r).toEqual({ t: "number", v: Number(x!.value) });
+        } else if (x!.type === "b") {
+          expect(r).toEqual({ t: "boolean", v: x!.value === "1" });
+        } else {
+          expect(["string", "richtext"]).toContain(r.t);
+          expect(r.v).toBe(x!.value);
+        }
+      }
     }
+    expect(compared).toBeGreaterThan(10_000);
+  });
+
+  it("data quality report: unique items vs flags, V/W cells vs rows", async () => {
+    const q = await qualityReport(db);
+    expect(q.sourceRows).toEqual({ total: 510, vacancy: 507, incomplete: 2, blank: 1 });
+    expect(q.blankRows).toEqual([511]);
+    expect(q.incompleteRows.map((r) => r.sheet_row_no)).toEqual([509, 510]);
+    expect(q.vacancies).toEqual({ total: 507, reviewItems: 15, clean: 492 });
+    expect(q.reviewRowsWithoutVacancy).toBe(2);
+    expect(q.nonDate).toEqual({ V: 43, W: 309, cells: 352, rows: 309 });
+  });
+
+  it("re-importing the same real file adds nothing", async () => {
+    const before = await db.query(`select (select count(*)::int from source_row) s, (select count(*)::int from vacancy) v,
+                                          (select count(*)::int from review_flag) f, (select count(*)::int from import_batch) b`);
+    const again = await importWorkbook(db, await parseWorkbook(file!), { filename: "source.xlsx", fileBytes: await readFile(file!) });
+    expect(again.skipped).toBe(true);
+    const after = await db.query(`select (select count(*)::int from source_row) s, (select count(*)::int from vacancy) v,
+                                         (select count(*)::int from review_flag) f, (select count(*)::int from import_batch) b`);
+    expect(after).toEqual(before);
   });
 
   it("step groups", async () => {

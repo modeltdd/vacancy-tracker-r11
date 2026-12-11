@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/lib/db";
 import { importWorkbook, sha256 } from "../src/lib/import/load";
+import { qualityReport } from "../src/lib/quality/report";
 import { countByStepGroup } from "../src/lib/vacancy/service";
 import { dbWithFixture } from "./helpers/db";
 
@@ -16,8 +17,10 @@ afterAll(() => db.close());
 
 describe("import of the synthetic workbook", () => {
   it("keeps every sheet row and reconciles: vacancies = clean + flagged", () => {
-    expect(ctx.result.sourceRows).toBe(11);
-    expect(ctx.result.byKind).toEqual({ vacancy: 9, incomplete: 1, blank: 1 });
+    expect(ctx.result.sourceRows).toBe(12);
+    expect(ctx.result.byKind).toEqual({ vacancy: 9, incomplete: 2, blank: 1 });
+    expect(ctx.result.incompleteRows).toEqual([11, 12]);
+    expect(ctx.result.blankRows).toEqual([13]);
     expect(ctx.result.vacancies).toBe(9);
     expect(ctx.result.vacanciesClean + ctx.result.vacanciesWithReviewFlag).toBe(9);
     expect(ctx.result.vacanciesWithReviewFlag).toBe(5);
@@ -29,8 +32,8 @@ describe("import of the synthetic workbook", () => {
       duplicate_position_no: 2,
       nonnumeric_row_label: 1,
       conflicting_status: 2, // T/U conflict + V after W
-      no_position_no: 1,
-      non_date_value: 2,
+      no_position_no: 2, // row 11 (no B) and row 12 (only a Z note)
+      non_date_value: 3, // cells: row 2 W, row 3 V + W
     });
   });
 
@@ -76,8 +79,39 @@ describe("import of the synthetic workbook", () => {
     expect(b.source_sha256).toBe(sha256(ctx.bytes));
   });
 
-  it("refuses to import twice into a non-empty data set", async () => {
-    await expect(importWorkbook(db, ctx.wb, { filename: "x", fileBytes: ctx.bytes })).rejects.toThrow(/not empty/);
+  it("re-importing the same file adds nothing", async () => {
+    const counts = async () =>
+      (await db.query(`select (select count(*)::int from import_batch) b, (select count(*)::int from source_row) s,
+                              (select count(*)::int from vacancy) v, (select count(*)::int from progress) p,
+                              (select count(*)::int from review_flag) f, (select count(*)::int from unit) u`))[0];
+    const before = await counts();
+    const again = await importWorkbook(db, ctx.wb, { filename: "fixture.xlsx", fileBytes: ctx.bytes });
+    expect(again.skipped).toBe(true);
+    expect(again.batchId).toBe(ctx.result.batchId);
+    expect(again.vacancies).toBe(9);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("refuses a different file while data exists (needs --reset)", async () => {
+    const other = Buffer.concat([ctx.bytes, Buffer.from("x")]);
+    await expect(importWorkbook(db, ctx.wb, { filename: "other.xlsx", fileBytes: other })).rejects.toThrow(/--reset/);
+  });
+});
+
+describe("data quality report", () => {
+  it("separates flag counts from unique items and lists blank / incomplete rows", async () => {
+    const q = await qualityReport(db);
+    expect(q.sourceRows).toEqual({ total: 12, vacancy: 9, incomplete: 2, blank: 1 });
+    expect(q.blankRows).toEqual([13]);
+    expect(q.incompleteRows.map((r) => r.sheet_row_no)).toEqual([11, 12]);
+    expect(q.incompleteRows[1].columns).toEqual({ Z: "หมายเหตุทดสอบ" });
+    expect(q.vacancies).toEqual({ total: 9, reviewItems: 5, clean: 4 });
+    expect(q.reviewRowsWithoutVacancy).toBe(2);
+    expect(q.nonDate).toEqual({ V: 1, W: 2, cells: 3, rows: 2 });
+    const dup = q.flags.find((f) => f.code === "duplicate_position_no")!;
+    expect(dup).toMatchObject({ flags: 2, rows: 2, vacancies: 2 });
+    const nd = q.flags.find((f) => f.code === "non_date_value")!;
+    expect(nd).toMatchObject({ severity: "info", flags: 3, rows: 2, vacancies: 2 });
   });
 });
 

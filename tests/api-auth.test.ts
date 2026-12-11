@@ -182,3 +182,22 @@ describe("editing within scope", () => {
     expect(form.status).toBe(415);
   });
 });
+
+describe("data quality endpoint and info flags", () => {
+  it("quality report: 401 without login, 403 for staff, 200 for admin", async () => {
+    expect((await h.quality(req("/api/quality"))).status).toBe(401);
+    expect((await h.quality(req("/api/quality", "staffA"))).status).toBe(403);
+    const res = await h.quality(req("/api/quality", "admin"));
+    expect(res.status).toBe(200);
+    const q = await res.json();
+    expect(q.vacancies).toEqual({ total: 9, reviewItems: 5, clean: 4 });
+  });
+
+  it("vacancy detail includes non-date V/W flags (info) next to review flags", async () => {
+    const res = await h.getVacancy(req(`/api/vacancies/${ids["900001"]}`, "staffA"), ids["900001"]);
+    const v = await res.json();
+    expect(v.flags).toEqual([
+      expect.objectContaining({ flag_type: "non_date_value", severity: "info", detail: expect.objectContaining({ column: "W", value: "3 เดือน" }) }),
+    ]);
+  });
+});

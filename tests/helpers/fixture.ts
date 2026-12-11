@@ -44,7 +44,7 @@ function full(i: number, no: number, prov: string, unit: string, extra: R = {}):
   };
 }
 
-/** Expected classification of the fixture rows (sheet rows 2..12). */
+/** Expected classification of the fixture rows (sheet rows 2..13). */
 export const FIXTURE_ROWS: R[] = [
   /* 2 */ full(1, 900001, PROV_A, "หน่วยทดสอบ ก1", { W: "3 เดือน" }),                        // non-date W
   /* 3 */ full(2, 900002, PROV_A, "หน่วยทดสอบ ก1", { T: STEPS[1], U: STEPS[1], V: STEPS[1], W: STEPS[1] }), // done
@@ -56,7 +56,8 @@ export const FIXTURE_ROWS: R[] = [
   /* 9 */ { B: 900008, C: " ว 9002", D: 11, K: "สายงานทดสอบ" },                           // unknown unit
   /*10 */ { B: 900007, C: " ว 9002", D: 11, K: "สายงานทดสอบ" },                           // unknown unit + dup
   /*11 */ { C: " ว 9002", D: 11, K: "สายงานทดสอบ" },                                      // incomplete (no B)
-  /*12 */ {},                                                                             // blank (formula only)
+  /*12 */ { Z: "หมายเหตุทดสอบ" },                                                         // incomplete (only Z note)
+  /*13 */ {},                                                                             // blank (formula only)
 ];
 
 export async function buildFixtureWorkbook(): Promise<Buffer> {
