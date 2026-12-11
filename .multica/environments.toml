@@ -1,0 +1,6 @@
+# Local test environment (โหมดทดสอบ): embedded DB + simulated accounts. Not production.
+[environments.test]
+label = "ระบบทดสอบ (โหมดทดสอบ)"
+start = "npm run test-env"
+url = "http://127.0.0.1:$MULTICA_PORT"
+ttl = "72h"

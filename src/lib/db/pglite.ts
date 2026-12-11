@@ -1,8 +1,11 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import type { Db, Queryable, Row } from "./types";
 
 /** In-process Postgres (WASM). Used by tests and for local demos without a Postgres server. */
 export async function createPgliteDb(dataDir?: string): Promise<Db> {
+  if (dataDir) mkdirSync(path.dirname(path.resolve(dataDir)), { recursive: true });
   const pg = dataDir ? new PGlite(dataDir) : new PGlite();
   await pg.waitReady;
   const wrap = (q: PGlite | Transaction): Queryable => ({

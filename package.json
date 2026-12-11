@@ -13,7 +13,10 @@
     "db:import": "tsx --env-file-if-exists=.env.local scripts/import-xlsx.ts",
     "db:report": "tsx --env-file-if-exists=.env.local scripts/exception-report.ts",
     "check:secrets": "tsx --env-file-if-exists=.env.local scripts/check-commit-safety.ts",
-    "db:add-user": "tsx --env-file-if-exists=.env.local scripts/add-user.ts"
+    "db:add-user": "tsx --env-file-if-exists=.env.local scripts/add-user.ts",
+    "test-env": "tsx scripts/test-env.ts",
+    "supabase:test-setup": "tsx --env-file-if-exists=.env.local scripts/supabase-test-setup.ts",
+    "test:supabase": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/supabase.integration.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

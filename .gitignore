@@ -17,6 +17,7 @@ supabase/.temp/
 # --- Node / Next.js ---
 node_modules/
 .next/
+.next-test/
 out/
 build/
 dist/
