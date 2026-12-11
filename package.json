@@ -1,0 +1,53 @@
+{
+  "name": "vacancy-tracker-r11",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
+    "db:import": "tsx --env-file-if-exists=.env.local scripts/import-xlsx.ts",
+    "db:report": "tsx --env-file-if-exists=.env.local scripts/exception-report.ts",
+    "check:secrets": "tsx --env-file-if-exists=.env.local scripts/check-commit-safety.ts",
+    "db:add-user": "tsx --env-file-if-exists=.env.local scripts/add-user.ts",
+    "test-env": "tsx scripts/test-env.ts",
+    "supabase:test-setup": "tsx --env-file-if-exists=.env.local scripts/supabase-test-setup.ts",
+    "test:supabase": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/supabase.integration.test.ts",
+    "test-env:stop": "tsx scripts/test-env-stop.ts",
+    "review:export": "tsx --env-file-if-exists=.env.local scripts/export-review-form.ts"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
+    "exceljs": "^4.4.0",
+    "next": "^16.5.1",
+    "postgres": "^4.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "fflate": "^0.8.4",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5"
+  }
+}
