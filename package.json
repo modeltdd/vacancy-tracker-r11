@@ -16,7 +16,8 @@
     "db:add-user": "tsx --env-file-if-exists=.env.local scripts/add-user.ts",
     "test-env": "tsx scripts/test-env.ts",
     "supabase:test-setup": "tsx --env-file-if-exists=.env.local scripts/supabase-test-setup.ts",
-    "test:supabase": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/supabase.integration.test.ts"
+    "test:supabase": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/supabase.integration.test.ts",
+    "test-env:stop": "tsx scripts/test-env-stop.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

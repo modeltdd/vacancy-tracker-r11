@@ -3,6 +3,7 @@
  *
  *   npm run test-env                 # http://127.0.0.1:3100   (Ctrl+C to stop)
  *   PORT=3200 npm run test-env
+ *   npm run test-env:stop            # stop one started in the background
  *
  * - database: .data/test-env (PGlite, on this machine only)
  * - data: data/raw/source.xlsx when present, otherwise the synthetic sample
@@ -10,7 +11,7 @@
  *   and a database that already holds other data is used as is.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createPgliteDb } from "../src/lib/db/pglite";
@@ -22,6 +23,7 @@ import { buildFixtureWorkbook } from "../tests/helpers/fixture";
 
 const DB_DIR = ".data/test-env";
 const DIST = ".next-test";
+const PID_FILE = ".data/test-env.pid.json";
 const port = process.env.MULTICA_PORT ?? process.env.PORT ?? "3100";
 const source = "data/raw/source.xlsx";
 
@@ -80,7 +82,10 @@ if (build.status !== 0) process.exit(build.status ?? 1);
 
 console.log(`\nโหมดทดสอบ: http://127.0.0.1:${port}  (Ctrl+C เพื่อหยุด)`);
 const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", port], { env, stdio: "inherit" });
+// record exactly which processes belong to this test environment (used by npm run test-env:stop)
+writeFileSync(PID_FILE, JSON.stringify({ launcher: process.pid, server: server.pid, port, startedAt: new Date().toISOString() }));
 const stop = () => server.kill();
+server.on("exit", () => rmSync(PID_FILE, { force: true }));
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 server.on("exit", (code) => process.exit(code ?? 0));
