@@ -95,7 +95,33 @@ API ตอนนี้: `GET /api/vacancies` · `GET /api/vacancies/:id` · `PAT
 
 หน้า: `/staff` · `/staff/vacancies/:id` (รายละเอียด + ธงรอตรวจ + ธงคุณภาพข้อมูล) · `/staff/quality` (admin)
 
-## ตั้งค่า Supabase (ทำเมื่อพร้อม — ห้ามวางรหัสผ่าน/คีย์ในคอมเมนต์หรือแชต)
+## ระบบทดสอบบนเครื่อง (โหมดทดสอบ)
+
+```bash
+npm run test-env                 # เปิด http://127.0.0.1:3100  · หยุด: Ctrl+C
+```
+
+- ฐานข้อมูลฝังตัว `.data/test-env` (อยู่บนเครื่องนี้เท่านั้น) · ใช้ `data/raw/source.xlsx` ถ้ามี ไม่มีก็ใช้ข้อมูลตัวอย่างสังเคราะห์
+- ล็อกอินด้วย **บัญชีจำลอง** (ไม่มีรหัสผ่าน) มีแถบ "โหมดทดสอบ" ทุกหน้า: ผู้ดูแลระบบ · เจ้าหน้าที่จังหวัดที่ 1 · เจ้าหน้าที่จังหวัดที่ 2 · บัญชีที่ไม่มีสิทธิ์
+- โหมดทดสอบเปิดได้เฉพาะเมื่อ `APP_AUTH_MODE=test` **และ** ฐานข้อมูลเป็น `pglite:` **และ** ไม่ได้ตั้ง Supabase — ต่อฐานข้อมูลจริงหรือ Supabase เมื่อไรจะปิดเองเสมอ
+- สคริปต์ไม่ reset/ลบข้อมูล: migration เพิ่มอย่างเดียว ไฟล์เดิมไม่นำเข้าซ้ำ บัญชีทดสอบเพิ่มเฉพาะที่ยังไม่มี
+- เริ่มใหม่จากศูนย์: หยุดระบบแล้วลบโฟลเดอร์ `.data/test-env` เอง
+
+## ทดสอบกับ Supabase (โปรเจกต์ทดสอบ แยกจากระบบจริง)
+
+1. สร้างโปรเจกต์ใหม่ที่ supabase.com ชื่อสื่อว่าเป็นทดสอบ เช่น `vacancy-r11-test` (ห้ามใช้โปรเจกต์ที่จะเป็นระบบจริง)
+2. Authentication → Sign In / Providers: เปิด Email · ปิด "Allow new users to sign up"
+3. Authentication → Users → Add user ×3 (ติ๊ก Auto Confirm) ใช้อีเมลทดสอบ เช่น `it-admin@…`, `it-staff-a@…`, `it-staff-b@…` รหัสผ่านเดียวกันทั้ง 3
+4. สร้าง `.env.local` จาก `.env.example` แล้วใส่ (เก็บในเครื่อง ห้ามส่งในคอมเมนต์/แชต):
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Project Settings → API
+   - `DATABASE_URL` — ปุ่ม Connect → Session pooler (ใส่รหัสผ่านฐานข้อมูล)
+   - `SUPABASE_TARGET=test`
+   - `TEST_ADMIN_EMAIL`, `TEST_STAFF_A_EMAIL`, `TEST_STAFF_B_EMAIL`, `TEST_USERS_PASSWORD`
+5. `npm run supabase:test-setup` — สร้างตาราง นำเข้า **ข้อมูลตัวอย่างสังเคราะห์** (ไม่ใช่ข้อมูลจริง) และผูกสิทธิ์บัญชีทดสอบ (A = จังหวัดทดสอบ ก, B = จังหวัดทดสอบ ข) · ไม่ reset/ลบ และจะหยุดถ้าพบข้อมูลอื่นในฐานข้อมูล
+6. `npm run test:supabase` — ทดสอบล็อกอิน/ออก, ไม่ล็อกอิน (401 และ RLS), ต่างหน่วยข้ามสิทธิ์ไม่ได้ (403), ผู้ดูแลเห็นตามสิทธิ์ (แก้ไขที่ทดสอบจะคืนค่าเองตอนจบ)
+7. ทดลองหน้าจอ: `npm run dev` → http://localhost:3000/login ล็อกอินด้วยบัญชีทดสอบ
+
+## ตั้งค่า Supabase ระบบจริง (ทำเมื่อพร้อม — ห้ามวางรหัสผ่าน/คีย์ในคอมเมนต์หรือแชต)
 
 1. สร้างโปรเจกต์ที่ supabase.com (แนะนำ region Singapore) ตั้งรหัสผ่านฐานข้อมูลแล้วเก็บไว้เอง
 2. Authentication → Sign In / Providers: เปิด Email และ **ปิด "Allow new users to sign up"** (ให้ผู้ดูแลเป็นคนเพิ่มบัญชีเท่านั้น)
