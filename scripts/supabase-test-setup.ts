@@ -3,8 +3,11 @@
  *
  *   npm run supabase:test-setup
  *
- * Safety:
- *   - runs only with SUPABASE_TARGET=test (you state explicitly that this is the test project)
+ * Safety (checked with READ-ONLY queries BEFORE any migration or write):
+ *   - SUPABASE_TARGET=test and SUPABASE_TEST_PROJECT_REF must match the project in both
+ *     NEXT_PUBLIC_SUPABASE_URL and DATABASE_URL
+ *   - the database must be empty or hold only this app's tables with the synthetic sample;
+ *     otherwise the script stops and changes nothing (schema or data)
  *   - never resets or deletes anything: migrations are additive; data is imported only into an empty
  *     database and only the synthetic sample (no real data); existing users/scopes are kept
  *   - aborts if the database already holds data other than the synthetic sample
@@ -14,6 +17,7 @@ import { openDb } from "../src/lib/db";
 import { migrate } from "../src/lib/db/migrate";
 import { importWorkbook } from "../src/lib/import/load";
 import { parseWorkbook } from "../src/lib/import/workbook";
+import { inspectTarget, SYNTHETIC_FILENAME, testTargetProblems } from "../src/lib/db/test-target-guard";
 import { buildFixtureWorkbook, PROV_A, PROV_B } from "../tests/helpers/fixture";
 
 const need = (k: string) => {
@@ -21,10 +25,6 @@ const need = (k: string) => {
   if (!v) throw new Error(`missing ${k} in .env.local (see README → ทดสอบกับ Supabase)`);
   return v;
 };
-if (process.env.SUPABASE_TARGET !== "test") {
-  console.error("refusing to run: set SUPABASE_TARGET=test in .env.local (this script is for the TEST project only)");
-  process.exit(2);
-}
 const url = need("NEXT_PUBLIC_SUPABASE_URL");
 const anon = need("NEXT_PUBLIC_SUPABASE_ANON_KEY");
 if (need("DATABASE_URL").startsWith("pglite:")) throw new Error("DATABASE_URL must point to the Supabase test database");
@@ -35,18 +35,26 @@ const accounts = [
   { env: "TEST_STAFF_B_EMAIL", role: "staff", province: PROV_B },
 ] as const;
 
+const pre = testTargetProblems(process.env, null);
+if (pre.length) {
+  console.error(`refusing to run (nothing changed):\n  - ${pre.join("\n  - ")}`);
+  process.exit(2);
+}
 const db = await openDb();
 try {
+  const problems = testTargetProblems(process.env, await inspectTarget(db));
+  if (problems.length) {
+    console.error(`refusing to run (nothing changed):\n  - ${problems.join("\n  - ")}`);
+    process.exitCode = 2;
+    throw new Error("unsafe target");
+  }
   const applied = await migrate(db);
   console.log(applied.length ? `migrations applied: ${applied.join(", ")}` : "schema up to date");
 
   const batches = await db.query<{ source_filename: string }>(`select source_filename from import_batch`);
-  if (batches.some((b) => b.source_filename !== "synthetic-sample.xlsx")) {
-    throw new Error("this database holds data other than the synthetic sample — is it really the TEST project? nothing changed");
-  }
   if (!batches.length) {
     const bytes = await buildFixtureWorkbook();
-    const r = await importWorkbook(db, await parseWorkbook(bytes), { filename: "synthetic-sample.xlsx", fileBytes: bytes, importedBy: "supabase-test-setup" });
+    const r = await importWorkbook(db, await parseWorkbook(bytes), { filename: SYNTHETIC_FILENAME, fileBytes: bytes, importedBy: "supabase-test-setup" });
     console.log(`imported synthetic sample: ${r.vacancies} vacancies`);
   } else {
     console.log("synthetic sample already present (unchanged)");

@@ -129,9 +129,9 @@ npm run test-env                 # เปิด http://127.0.0.1:3100  · หย
 4. สร้าง `.env.local` จาก `.env.example` แล้วใส่ (เก็บในเครื่อง ห้ามส่งในคอมเมนต์/แชต):
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Project Settings → API
    - `DATABASE_URL` — ปุ่ม Connect → Session pooler (ใส่รหัสผ่านฐานข้อมูล)
-   - `SUPABASE_TARGET=test`
+   - `SUPABASE_TARGET=test` และ `SUPABASE_TEST_PROJECT_REF` = รหัสโปรเจกต์ทดสอบ (ส่วนหน้า .supabase.co) ต้องตรงกับทั้ง URL และ DATABASE_URL
    - `TEST_ADMIN_EMAIL`, `TEST_STAFF_A_EMAIL`, `TEST_STAFF_B_EMAIL`, `TEST_USERS_PASSWORD`
-5. `npm run supabase:test-setup` — สร้างตาราง นำเข้า **ข้อมูลตัวอย่างสังเคราะห์** (ไม่ใช่ข้อมูลจริง) และผูกสิทธิ์บัญชีทดสอบ (A = จังหวัดทดสอบ ก, B = จังหวัดทดสอบ ข) · ไม่ reset/ลบ และจะหยุดถ้าพบข้อมูลอื่นในฐานข้อมูล
+5. `npm run supabase:test-setup` — สร้างตาราง นำเข้า **ข้อมูลตัวอย่างสังเคราะห์** (ไม่ใช่ข้อมูลจริง) และผูกสิทธิ์บัญชีทดสอบ (A = จังหวัดทดสอบ ก, B = จังหวัดทดสอบ ข) · ตรวจปลายทางด้วยคำสั่งอ่านอย่างเดียว**ก่อน** migration: ถ้ารหัสโปรเจกต์ไม่ตรง หรือฐานข้อมูลมีข้อมูลอื่น/ตารางอื่น จะหยุดโดยไม่เปลี่ยนทั้ง schema และข้อมูล
 6. `npm run test:supabase` — ทดสอบล็อกอิน/ออก, ไม่ล็อกอิน (401 และ RLS), ต่างหน่วยข้ามสิทธิ์ไม่ได้ (403), ผู้ดูแลเห็นตามสิทธิ์ (แก้ไขที่ทดสอบจะคืนค่าเองตอนจบ)
 7. ทดลองหน้าจอ: `npm run dev` → http://localhost:3000/login ล็อกอินด้วยบัญชีทดสอบ
 

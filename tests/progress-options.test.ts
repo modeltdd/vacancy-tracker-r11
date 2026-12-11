@@ -84,6 +84,19 @@ describe("duration options (U)", () => {
     ]);
   });
 
+  it("31 ต.ค. 2569 is pinned: changing its year, date or label is rejected", async () => {
+    for (const sql of [
+      `update duration set fixed_due = '2027-10-31' where code = 'by_2569_10_31'`,
+      `update duration set fixed_due = '2026-10-30' where code = 'by_2569_10_31'`,
+      `update duration set label = 'ภายใน 31 ตุลาคม 2570' where code = 'by_2569_10_31'`,
+      `update duration set kind = 'fixed_date', months = null, fixed_due = '2026-10-31' where code = 'months_3'`,
+    ]) {
+      await expect(db.query(sql), sql).rejects.toThrow();
+    }
+    const [d] = await db.query(`select fixed_due::text, label from duration where code = 'by_2569_10_31'`);
+    expect(d).toEqual({ fixed_due: "2026-10-31", label: "ภายใน 31 ตุลาคม 2569" });
+  });
+
   it("the database rejects an inconsistent duration definition", async () => {
     await expect(db.query(`update duration set fixed_due = '2027-10-31' where code = 'months_3'`)).rejects.toThrow();
     await expect(db.query(`update duration set months = 4 where code = 'months_3'`)).rejects.toThrow();
