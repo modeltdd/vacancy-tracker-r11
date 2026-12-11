@@ -1,6 +1,6 @@
 import type { Db } from "../src/lib/db";
 import { qualityReport } from "../src/lib/quality/report";
-import { countByStepGroup, todayBangkok } from "../src/lib/vacancy/service";
+import { countByStep, todayBangkok } from "../src/lib/vacancy/service";
 
 /** Prints reconciliation + data quality to stdout (stays on this machine; contains real data). */
 export async function printExceptionReport(db: Db, asOf = todayBangkok()) {
@@ -19,8 +19,8 @@ export async function printExceptionReport(db: Db, asOf = todayBangkok()) {
     console.log(`  ${f.code.padEnd(24)} ${f.severity.padEnd(7)} ${String(f.flags).padStart(7)} ${String(f.rows).padStart(10)} ${String(f.vacancies).padStart(13)}   ${f.label_th}`);
   }
   console.log(`\nV/W ผิดชนิด: เซลล์ ${q.nonDate.cells} (V ${q.nonDate.V} + W ${q.nonDate.W}) ใน ${q.nonDate.rows} แถวไม่ซ้ำ`);
-  console.log("\nกลุ่มขั้นตอน:");
-  for (const g of await countByStepGroup(db, null)) console.log(`  ${g.label}: ${g.n}`);
+  console.log("\nขั้นตอน (24 ตัวเลือกตามลำดับที่ยืนยัน · ยังไม่จัดกลุ่ม):");
+  for (const g of await countByStep(db, null)) console.log(`  ${g.label}: ${g.n}`);
   const due = await db.query<{ status_th: string; n: number }>(
     `select status_th, count(*)::int n from vacancy_due_status($1::date) group by 1 order by 1`, [asOf]);
   console.log(`\nสถานะกำหนดเสร็จ ณ ${asOf}:`);

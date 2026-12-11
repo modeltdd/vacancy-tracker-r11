@@ -18,10 +18,14 @@ export async function openDb(url = process.env.DATABASE_URL): Promise<Db> {
   return createPostgresDb(url);
 }
 
-let shared: Promise<Db> | null = null;
+/**
+ * Process-wide connection for the Next.js server. Kept on globalThis because Next bundles pages and
+ * route handlers separately (each bundle has its own module scope); an embedded PGlite database must
+ * be opened exactly once per process or pages and APIs would see different copies of the data.
+ */
+const g = globalThis as typeof globalThis & { __vacancyTrackerDb?: Promise<Db> };
 
-/** Process-wide connection for the Next.js server. */
 export function getDb(): Promise<Db> {
-  if (!shared) shared = openDb();
-  return shared;
+  if (!g.__vacancyTrackerDb) g.__vacancyTrackerDb = openDb();
+  return g.__vacancyTrackerDb;
 }

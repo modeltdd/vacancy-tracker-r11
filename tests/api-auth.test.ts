@@ -151,7 +151,7 @@ describe("editing within scope", () => {
       version: 1, step_id: 14, proposal_date: "2026-11-01", effective_date: "2026-12-01", reason: "ทดสอบ",
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ changed: ["step_id", "proposal_date", "effective_date"], version: 2 });
+    expect(await res.json()).toEqual({ changed: ["step_id", "proposal_date", "effective_date"], version: 2, warnings: [] });
     const log = await db.query(
       `select field, old_value, new_value, changed_by, reason from change_log where vacancy_id = $1 order by field`, [id]);
     expect(log).toEqual([
@@ -199,5 +199,36 @@ describe("data quality endpoint and info flags", () => {
     expect(v.flags).toEqual([
       expect.objectContaining({ flag_type: "non_date_value", severity: "info", detail: expect.objectContaining({ column: "W", value: "3 เดือน" }) }),
     ]);
+  });
+});
+
+describe("progress form rules (owner decision 2026-12-11)", () => {
+  it("U = HROPS-completed with another T: saved, warning returned, T unchanged, nothing closed", async () => {
+    const id = ids["900004"]; // province ข, T = recording order in HROPS
+    const [before] = await db.query<{ step_id: number; version: number }>(`select step_id, version from progress where vacancy_id = $1`, [id]);
+    const res = await patch(id, "staffB", { version: before.version, duration_id: 1 });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.changed).toEqual(["duration_id"]);
+    expect(body.warnings.map((w: { code: string }) => w.code)).toEqual(["duration_completed_step_not_completed"]);
+    const [after] = await db.query<{ step_id: number }>(`select step_id from progress where vacancy_id = $1`, [id]);
+    expect(after.step_id).toBe(before.step_id);
+    const [due] = await db.query<{ status: string }>(`select status from vacancy_due_status('2026-12-11') where vacancy_id = $1`, [id]);
+    expect(due.status).toBe("unassessable");
+    const detail = await (await h.getVacancy(req(`/api/vacancies/${id}`, "staffB"), id)).json();
+    expect(detail.warnings).toHaveLength(1);
+    expect(detail.duration_kind).toBe("completed_status");
+  });
+});
+
+describe("list filters", () => {
+  it("filters by step option code, by 'none' and by search text", async () => {
+    const exam = (await (await h.listVacancies(req("/api/vacancies?step=selection_exam", "admin"))).json()).items;
+    // 900001 was moved to another step by the "editing within scope" test above
+    expect(exam.map((x: { position_no: string }) => x.position_no).sort()).toEqual(["900003", "900005", "900006"]);
+    const none = (await (await h.listVacancies(req("/api/vacancies?step=none", "admin"))).json()).items;
+    expect(none).toHaveLength(3);
+    const q = (await (await h.listVacancies(req("/api/vacancies?q=90000", "staffA"))).json()).items;
+    expect(q).toHaveLength(3);
   });
 });

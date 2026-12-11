@@ -1,6 +1,6 @@
 import { cellText, cellValue, type Col, type RawRow, type SheetRow } from "./workbook";
 
-export const SUCCESS_LABEL = "สรรหาบุคคลและบันทึกในระบบ HROPS แล้ว";
+import { optionKey, progressWarnings, type DurationRef, type StepRef } from "../vacancy/consistency";
 
 export type RowKind = "vacancy" | "incomplete" | "blank";
 
@@ -12,6 +12,7 @@ export type FlagCode =
   | "nonnumeric_row_label"
   | "unknown_step"
   | "unknown_duration"
+  | "dates_out_of_order"
   | "non_date_value";
 
 export interface Flag {
@@ -21,8 +22,9 @@ export interface Flag {
 
 export interface MasterLabels {
   /** step label → is it the "success" step */
-  steps: Map<string, { id: number; closed: boolean; groupCode: string }>;
-  durations: Map<string, number>;
+  /** keyed by optionKey(label) */
+  steps: Map<string, StepRef & { id: number }>;
+  durations: Map<string, DurationRef & { id: number }>;
 }
 
 export interface VacancyDraft {
@@ -155,14 +157,15 @@ export function classifyRows(rows: SheetRow[], master: MasterLabels): Classified
     const rawZ = cellText(raw.Z);
     const stepLabel = v("T");
     const durationLabel = v("U");
-    const step = stepLabel ? master.steps.get(stepLabel) : undefined;
-    const durationId = durationLabel ? master.durations.get(durationLabel) : undefined;
+    // match options ignoring repeated whitespace; raw text is kept verbatim in raw_t / raw_u
+    const step = stepLabel ? master.steps.get(optionKey(stepLabel)) : undefined;
+    const duration = durationLabel ? master.durations.get(optionKey(durationLabel)) : undefined;
     let proposalDate = parseDateCell(raw.V);
     let effectiveDate = parseDateCell(raw.W);
     // V after W cannot both be right; keep neither as a date (raw text stays) and flag it.
     const datesOutOfOrder = !!(proposalDate && effectiveDate && proposalDate > effectiveDate);
     if (datesOutOfOrder) {
-      r.flags.push({ code: "conflicting_status", detail: { V: rawV, W: rawW, reason: "V หลัง W" } });
+      r.flags.push({ code: "dates_out_of_order", detail: { V: rawV, W: rawW } });
       proposalDate = null;
       effectiveDate = null;
     }
@@ -193,7 +196,7 @@ export function classifyRows(rows: SheetRow[], master: MasterLabels): Classified
       condition: condRaw && condRaw.trim() ? { label: normaliseLabel(condRaw), raw: condRaw } : null,
       progress: {
         stepId: step?.id ?? null,
-        durationId: durationId ?? null,
+        durationId: duration?.id ?? null,
         proposalDate,
         effectiveDate: effectiveDate,
         note: v("Z"),
@@ -214,15 +217,12 @@ export function classifyRows(rows: SheetRow[], master: MasterLabels): Classified
       r.flags.push({ code: "nonnumeric_row_label", detail: { value: a } });
     }
     if (stepLabel && !step) r.flags.push({ code: "unknown_step", detail: { value: stepLabel } });
-    if (durationLabel && durationId === undefined) {
+    if (durationLabel && !duration) {
       r.flags.push({ code: "unknown_duration", detail: { value: durationLabel } });
     }
-    // Step (T) says the vacancy is still in progress, but U says recruitment is already completed.
-    if (step && !step.closed && durationLabel === SUCCESS_LABEL) {
-      r.flags.push({
-        code: "conflicting_status",
-        detail: { T: stepLabel, U: durationLabel },
-      });
+    // T vs U meaning conflicts: flagged for review only; values are kept as they are
+    for (const w of progressWarnings(step ?? null, duration ?? null)) {
+      r.flags.push({ code: "conflicting_status", detail: { T: stepLabel, U: durationLabel, rule: w.code } });
     }
     // one flag per CELL (V and W counted separately); unique rows are derived in the report
     if (v("V") !== null && proposalDate === null && !datesOutOfOrder) {

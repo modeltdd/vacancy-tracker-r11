@@ -58,7 +58,7 @@ export function makeHandlers(deps: HandlerDeps) {
         const q = new URL(req.url).searchParams;
         const items = await listVacancies(a.db, a.user, {
           provinceId: intParam(q.get("province_id")),
-          stepGroup: q.get("step_group") ?? undefined,
+          step: q.get("step") ?? undefined,
           flagged: q.get("flagged") === "1",
           limit: intParam(q.get("limit")),
           offset: intParam(q.get("offset")),

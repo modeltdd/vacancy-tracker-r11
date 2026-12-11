@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Db, Queryable } from "../db";
+import { optionKey, type DurationRef } from "../vacancy/consistency";
 import { classifyRows, type ClassifiedRow, type MasterLabels } from "./classify";
 import type { ParsedWorkbook } from "./workbook";
 
@@ -31,13 +32,12 @@ export function sha256(bytes: Buffer): string {
 }
 
 export async function loadMasterLabels(db: Queryable): Promise<MasterLabels> {
-  const steps = await db.query<{ id: number; label: string; is_closed: boolean; code: string }>(
-    `select s.id, s.label, g.is_closed, g.code from step s join step_group g on g.id = s.group_id`,
-  );
-  const durations = await db.query<{ id: number; label: string }>(`select id, label from duration`);
+  const steps = await db.query<{ id: number; code: string; label: string }>(`select id, code, label from step`);
+  const durations = await db.query<{ id: number; code: string; label: string; kind: DurationRef["kind"] }>(
+    `select id, code, label, kind from duration`);
   return {
-    steps: new Map(steps.map((s) => [s.label, { id: s.id, closed: s.is_closed, groupCode: s.code }])),
-    durations: new Map(durations.map((d) => [d.label, d.id])),
+    steps: new Map(steps.map((s) => [optionKey(s.label), s])),
+    durations: new Map(durations.map((d) => [optionKey(d.label), d])),
   };
 }
 

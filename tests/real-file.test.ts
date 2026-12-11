@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/lib/db";
 import { importWorkbook, sha256, type ImportResult } from "../src/lib/import/load";
 import { parseWorkbook, type ParsedWorkbook } from "../src/lib/import/workbook";
-import { countByStepGroup } from "../src/lib/vacancy/service";
+import { countByStep } from "../src/lib/vacancy/service";
 import { qualityReport } from "../src/lib/quality/report";
 import { COLUMNS } from "../src/lib/import/workbook";
 import { freshDb } from "./helpers/db";
@@ -104,22 +104,31 @@ describe.skipIf(!file)("real source workbook", () => {
     expect(after).toEqual(before);
   });
 
-  it("step groups", async () => {
-    const g = Object.fromEntries((await countByStepGroup(db, null)).map((x) => [x.code, x.n]));
-    expect(g).toEqual({ prep: 20, recruit: 343, listing: 59, order: 30, done: 40, failed: 1, none: 14 });
+  it("counts per step option (no grouping), measured from the file", async () => {
+    const g = Object.fromEntries((await countByStep(db, null)).map((x) => [x.code, x.n]));
+    expect(g).toEqual({
+      selection_exam: 294, hrops_recorded: 40, receiving_transfer: 32, exam_list_published: 30,
+      proposing_appointment_order: 25, proposing_ops_restructure: 16, sending_call_to_ops: 16,
+      receiving_inbound_transfer: 14, ops_calling_candidates: 13, merge_higher_plan68: 3,
+      proposing_inbound_transfer_order: 2, proposing_transfer_order: 2, appointing_exam_committee: 1,
+      cannot_recruit: 1, merge_change_line: 1, proposing_committee_order: 1, proposing_exam_announcement: 1,
+      recording_order_hrops: 1, none: 14,
+    });
+    expect(Object.values(g).reduce((a, b) => a + b, 0)).toBe(507);
   });
 
   it("all Sheet5 dropdown options exist in the master tables", async () => {
-    const steps = (await db.query<{ label: string }>(`select label from step`)).map((r) => r.label);
-    const durations = (await db.query<{ label: string }>(`select label from duration`)).map((r) => r.label);
-    expect(wb.sheet5.steps.sort()).toEqual(steps.sort());
-    expect(wb.sheet5.durations.sort()).toEqual(durations.sort());
+    const steps = (await db.query<{ label: string }>(`select label from step order by sort_order`)).map((r) => r.label);
+    const durations = (await db.query<{ label: string }>(`select label from duration order by sort_order`)).map((r) => r.label);
+    // same text AND same order as the source dropdown lists
+    expect(steps).toEqual(wb.sheet5.steps);
+    expect(durations).toEqual(wb.sheet5.durations);
   });
 
   it("no overdue items while the due rule is unconfirmed", async () => {
     const rows = await db.query<{ status: string; n: number }>(
       `select status, count(*)::int n from vacancy_due_status('2026-11-26') group by 1 order by 1`);
-    expect(Object.fromEntries(rows.map((r) => [r.status, r.n]))).toEqual({ closed: 41, unassessable: 466 });
+    expect(Object.fromEntries(rows.map((r) => [r.status, r.n]))).toEqual({ unassessable: 507 });
   });
 
   it("source file checksum unchanged", async () => {

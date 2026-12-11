@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/lib/db";
 import { importWorkbook, sha256 } from "../src/lib/import/load";
 import { qualityReport } from "../src/lib/quality/report";
-import { countByStepGroup } from "../src/lib/vacancy/service";
+import { countByStep } from "../src/lib/vacancy/service";
 import { dbWithFixture } from "./helpers/db";
 
 let ctx: Awaited<ReturnType<typeof dbWithFixture>>;
@@ -31,7 +31,8 @@ describe("import of the synthetic workbook", () => {
       unknown_unit: 3,
       duplicate_position_no: 2,
       nonnumeric_row_label: 1,
-      conflicting_status: 2, // T/U conflict + V after W
+      conflicting_status: 1, // row 4: U = HROPS-completed while T is still an in-progress option
+      dates_out_of_order: 1, // row 7: V after W
       no_position_no: 2, // row 11 (no B) and row 12 (only a Z note)
       non_date_value: 3, // cells: row 2 W, row 3 V + W
     });
@@ -68,9 +69,19 @@ describe("import of the synthetic workbook", () => {
     expect(bad).toEqual({ proposal_date: null, effective_date: null, raw_v: "20/11/2569", raw_w: "1/11/2569" });
   });
 
-  it("counts step groups including 'no data'", async () => {
-    const g = Object.fromEntries((await countByStepGroup(db, null)).map((x) => [x.code, x.n]));
-    expect(g).toEqual({ recruit: 4, order: 1, done: 1, none: 3 });
+  it("counts per step option (no grouping) including 'no data'", async () => {
+    const g = Object.fromEntries((await countByStep(db, null)).map((x) => [x.code, x.n]));
+    expect(g).toEqual({ selection_exam: 4, recording_order_hrops: 1, hrops_recorded: 1, none: 3 });
+  });
+
+  it("keeps U as selected option + raw text; HROPS-completed in U does not change T", async () => {
+    const [p] = await db.query(
+      `select s.code step, d.code duration, d.kind, p.raw_t, p.raw_u from progress p join vacancy v on v.id = p.vacancy_id
+       left join step s on s.id = p.step_id left join duration d on d.id = p.duration_id where v.position_no = '900003'`);
+    expect(p).toEqual({
+      step: "selection_exam", duration: "hrops_recorded", kind: "completed_status",
+      raw_t: "อยู่ระหว่างกระบวนการสอบคัดเลือก", raw_u: "สรรหาบุคคลและบันทึกในระบบ HROPS แล้ว",
+    });
   });
 
   it("leaves the source file unchanged (checksum)", async () => {
@@ -123,7 +134,7 @@ describe("due-date status", () => {
     );
 
   it("reports 'ยังประเมินกำหนดไม่ได้' for every open vacancy while the rule is unconfirmed", async () => {
-    expect(await statuses("2026-12-11")).toEqual({ closed: 1, unassessable: 8 });
+    expect(await statuses("2026-12-11")).toEqual({ unassessable: 9 });
     const labels = await db.query<{ status_th: string }>(
       `select distinct status_th from vacancy_due_status('2026-12-11') where status = 'unassessable'`);
     expect(labels).toEqual([{ status_th: "ยังประเมินกำหนดไม่ได้" }]);
@@ -132,7 +143,8 @@ describe("due-date status", () => {
   it("computes due dates only after the owner confirms the rule", async () => {
     await db.query(`update due_rule set confirmed = true, start_date = '2026-10-01'`);
     try {
-      expect(await statuses("2026-12-11")).toEqual({ closed: 1, overdue: 1, on_track: 3, unassessable: 4 });
+      // fixed date stays 2026-10-31; HROPS-completed and empty U stay unassessable; nothing is "closed"
+      expect(await statuses("2026-12-11")).toEqual({ overdue: 1, on_track: 3, unassessable: 5 });
     } finally {
       await db.query(`update due_rule set confirmed = false, start_date = null`);
     }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Db, Queryable } from "../db";
 import type { AppUser } from "../auth/types";
+import { progressWarnings, type DurationRef } from "./consistency";
 import { scopePredicate } from "./scope";
 
 /** Today's date in Thailand (YYYY-MM-DD). */
@@ -27,7 +28,7 @@ export interface VacancyListItem {
   unit_name: string | null;
   job_line: string | null;
   step: string | null;
-  step_group: string | null;
+  step_code: string | null;
   due_status: string;
   due_status_th: string;
   open_flags: number;
@@ -35,7 +36,8 @@ export interface VacancyListItem {
 
 export interface ListFilters {
   provinceId?: number;
-  stepGroup?: string; // step_group.code, or 'none'
+  /** step.code, or 'none' for no step */
+  step?: string;
   flagged?: boolean;
   /** search position number or unit name */
   q?: string;
@@ -56,10 +58,10 @@ export async function listVacancies(
     params.push(f.provinceId);
     where.push(`v.province_id = $${params.length}`);
   }
-  if (f.stepGroup === "none") where.push(`p.step_id is null`);
-  else if (f.stepGroup) {
-    params.push(f.stepGroup);
-    where.push(`sg.code = $${params.length}`);
+  if (f.step === "none") where.push(`p.step_id is null`);
+  else if (f.step) {
+    params.push(f.step);
+    where.push(`s.code = $${params.length}`);
   }
   if (f.flagged) where.push(`exists (select 1 from review_flag rf join flag_type ft on ft.code = rf.flag_type
                                      where rf.vacancy_id = v.id and rf.status = 'open' and ft.severity = 'review')`);
@@ -70,7 +72,7 @@ export async function listVacancies(
   params.push(Math.min(f.limit ?? 100, 1000), f.offset ?? 0);
   return db.query<VacancyListItem>(
     `select v.id, v.position_no, pr.name as province, u.name as unit_name, jl.name as job_line,
-            s.label as step, sg.code as step_group, d.status as due_status, d.status_th as due_status_th,
+            s.label as step, s.code as step_code, d.status as due_status, d.status_th as due_status_th,
             (select count(*)::int from review_flag rf where rf.vacancy_id = v.id and rf.status = 'open') as open_flags
      from vacancy v
      join progress p on p.vacancy_id = v.id
@@ -78,7 +80,6 @@ export async function listVacancies(
      left join unit u on u.id = v.unit_id
      left join job_line jl on jl.id = v.job_line_id
      left join step s on s.id = p.step_id
-     left join step_group sg on sg.id = s.group_id
      left join vacancy_due_status($1::date) d on d.vacancy_id = v.id
      where ${where.join(" and ")}
      order by pr.name nulls last, u.name nulls last, v.position_no
@@ -104,7 +105,8 @@ export async function getVacancy(db: Queryable, user: AppUser, vacancyId: string
   const [row] = await db.query(
     `select v.*, pr.name as province, u.name as unit_name, u.parent_org, u.prefix,
             jl.name as job_line, lr.code as letter_ref,
-            p.step_id, s.label as step, sg.code as step_group, p.duration_id, du.label as duration,
+            p.step_id, s.label as step, s.code as step_code, p.duration_id, du.label as duration,
+            du.code as duration_code, du.kind as duration_kind, du.fixed_due::text as duration_fixed_due,
             p.proposal_date::text, p.effective_date::text, p.note, p.raw_t, p.raw_u, p.raw_v, p.raw_w, p.raw_z,
             p.version, p.updated_at, d.due_date::text, d.status as due_status, d.status_th as due_status_th,
             sr.sheet_name, sr.sheet_row_no, sr.raw as source_raw
@@ -116,7 +118,6 @@ export async function getVacancy(db: Queryable, user: AppUser, vacancyId: string
      left join job_line jl on jl.id = v.job_line_id
      left join letter_ref lr on lr.id = v.letter_ref_id
      left join step s on s.id = p.step_id
-     left join step_group sg on sg.id = s.group_id
      left join duration du on du.id = p.duration_id
      left join vacancy_due_status($2::date) d on d.vacancy_id = v.id
      where v.id = $1`,
@@ -134,21 +135,28 @@ export async function getVacancy(db: Queryable, user: AppUser, vacancyId: string
      where cl.vacancy_id = $1 order by cl.changed_at desc, cl.id desc limit 100`,
     [vacancyId],
   );
-  return { ...row, flags, history };
+  const r = row as Record<string, unknown>;
+  const warnings = progressWarnings(
+    r.step_code ? { code: String(r.step_code), label: String(r.step) } : null,
+    r.duration_code ? { code: String(r.duration_code), label: String(r.duration), kind: r.duration_kind as DurationRef["kind"] } : null,
+  );
+  return { ...row, flags, history, warnings };
 }
 
-/** Count per step group within the user's scope (or the whole data set when user is null). */
-export async function countByStepGroup(db: Queryable, user: AppUser | null) {
+/**
+ * Count per step option (24 options in the confirmed order + "ไม่มีข้อมูล") within the user's scope,
+ * or the whole data set when user is null. No grouping: grouping is not confirmed.
+ */
+export async function countByStep(db: Queryable, user: AppUser | null) {
   const scope = user ? scopePredicate(user, 1) : { sql: "true", params: [] };
   return db.query<{ code: string; label: string; n: number }>(
-    `select coalesce(sg.code, 'none') as code, coalesce(sg.label, 'ไม่มีข้อมูล') as label, count(*)::int as n
+    `select coalesce(s.code, 'none') as code, coalesce(s.label, 'ไม่มีข้อมูล') as label, count(*)::int as n
      from vacancy v
      join progress p on p.vacancy_id = v.id
      left join step s on s.id = p.step_id
-     left join step_group sg on sg.id = s.group_id
      where ${scope.sql}
-     group by 1, 2, sg.sort_order
-     order by sg.sort_order nulls last`,
+     group by 1, 2, s.sort_order
+     order by s.sort_order nulls last`,
     scope.params,
   );
 }
@@ -197,17 +205,21 @@ export async function updateProgress(db: Db, user: AppUser, vacancyId: string, b
     if (next.proposal_date && next.effective_date && String(next.proposal_date) > String(next.effective_date)) {
       throw new ValidationError([{ path: ["proposal_date"], message: "วันที่เสนอประกาศ/คำสั่งต้องไม่หลังวันที่คำสั่งมีผล" }]);
     }
+    let stepRef: { code: string; label: string } | null = null;
+    let durationRef: DurationRef | null = null;
     if (next.step_id != null) {
-      const ok = await tx.query(`select 1 from step where id = $1`, [next.step_id]);
-      if (!ok.length) throw new ValidationError([{ path: ["step_id"], message: "ไม่พบขั้นตอนนี้" }]);
+      [stepRef] = await tx.query<{ code: string; label: string }>(`select code, label from step where id = $1`, [next.step_id]);
+      if (!stepRef) throw new ValidationError([{ path: ["step_id"], message: "ไม่พบขั้นตอนนี้" }]);
     }
     if (next.duration_id != null) {
-      const ok = await tx.query(`select 1 from duration where id = $1`, [next.duration_id]);
-      if (!ok.length) throw new ValidationError([{ path: ["duration_id"], message: "ไม่พบระยะเวลานี้" }]);
+      [durationRef] = await tx.query<DurationRef>(`select code, label, kind from duration where id = $1`, [next.duration_id]);
+      if (!durationRef) throw new ValidationError([{ path: ["duration_id"], message: "ไม่พบระยะเวลานี้" }]);
     }
+    // warnings never block the save and never change any value
+    const warnings = progressWarnings(stepRef, durationRef);
 
     const changed = EDITABLE.filter((k) => (cur[k] ?? null) !== (next[k] ?? null));
-    if (!changed.length) return { changed: [], version: cur.version };
+    if (!changed.length) return { changed: [], version: cur.version, warnings };
 
     const [{ version }] = await tx.query<{ version: number }>(
       `update progress
@@ -228,7 +240,7 @@ export async function updateProgress(db: Db, user: AppUser, vacancyId: string, b
           new: next[k] == null ? null : String(next[k]),
         })))],
     );
-    return { changed, version };
+    return { changed, version, warnings };
   });
 }
 
@@ -243,10 +255,9 @@ export async function provincesInScope(db: Queryable, user: AppUser) {
 }
 
 export async function masterOptions(db: Queryable) {
-  const steps = await db.query<{ id: number; label: string; group_label: string; group_id: number }>(
-    `select s.id, s.label, g.label as group_label, g.id as group_id from step s join step_group g on g.id = s.group_id
-     order by g.sort_order, s.sort_order`);
-  const durations = await db.query<{ id: number; label: string }>(`select id, label from duration order by sort_order`);
-  const groups = await db.query<{ code: string; label: string }>(`select code, label from step_group order by sort_order`);
-  return { steps, durations, groups };
+  const steps = await db.query<{ id: number; code: string; label: string }>(
+    `select id, code, label from step order by sort_order`);
+  const durations = await db.query<{ id: number; code: string; label: string; kind: DurationRef["kind"]; months: number | null; fixed_due: string | null }>(
+    `select id, code, label, kind, months, fixed_due::text from duration order by sort_order`);
+  return { steps, durations };
 }

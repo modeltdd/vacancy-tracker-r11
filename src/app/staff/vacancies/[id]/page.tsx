@@ -27,6 +27,7 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
   const history = (row.history as { field: string; old_value: string | null; new_value: string | null; reason: string | null; changed_at: string; changed_by: string | null }[]) ?? [];
   const flags = (v.flags as Flag[]) ?? [];
   const review = flags.filter((f) => f.severity === "review");
+  const warnings = (row.warnings as { message: string }[]) ?? [];
   const info = flags.filter((f) => f.severity === "info");
   const field = (label: string, value: unknown, raw?: unknown) => (
     <div className="grid grid-cols-3 gap-2 border-t border-slate-100 py-1.5 text-sm dark:border-slate-800">
@@ -48,6 +49,12 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
           <ul className="mt-1 list-disc pl-5 text-sm">
             {review.map((f) => <li key={f.id}>{f.label_th} {f.status === "resolved" ? "(ปิดแล้ว)" : ""}</li>)}
           </ul>
+        </section>
+      )}
+      {warnings.length > 0 && (
+        <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          <h2 className="font-semibold">คำเตือนความสอดคล้อง (ระบบไม่เปลี่ยนค่าให้)</h2>
+          <ul className="mt-1 list-disc pl-5 text-sm">{warnings.map((w) => <li key={w.message}>{w.message}</li>)}</ul>
         </section>
       )}
       {info.length > 0 && (
@@ -77,7 +84,7 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
         <h2 className="mb-1 font-semibold">ความคืบหน้า</h2>
         <dl>
           {field("ขั้นตอน (T)", row.step, row.raw_t)}
-          {field("ระยะเวลา (U)", row.duration, row.raw_u)}
+          {field("ระยะเวลา (U)", row.duration ? `${row.duration}${row.duration_kind === "fixed_date" ? ` (วันที่กำหนด ${row.duration_fixed_due})` : ""}` : null, row.raw_u)}
           {field("วันที่เสนอประกาศ/คำสั่ง (V)", row.proposal_date, row.raw_v)}
           {field("วันที่คำสั่งมีผล (W)", row.effective_date, row.raw_w)}
           {field("กำหนดเสร็จ", row.due_status_th)}

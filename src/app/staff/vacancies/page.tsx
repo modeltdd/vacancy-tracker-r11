@@ -16,13 +16,13 @@ export default async function VacancyList({ searchParams }: { searchParams: SP }
   const provinceId = sp.province_id && /^\d+$/.test(sp.province_id) ? Number(sp.province_id) : undefined;
   const items = await listVacancies(db, user, {
     provinceId,
-    stepGroup: sp.step_group || undefined,
+    step: sp.step || undefined,
     flagged: sp.flagged === "1",
     q: sp.q,
     limit: 1000,
   });
   const provinces = await provincesInScope(db, user);
-  const { groups } = await masterOptions(db);
+  const { steps } = await masterOptions(db);
   const input = "rounded-lg border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900";
 
   return (
@@ -35,9 +35,9 @@ export default async function VacancyList({ searchParams }: { searchParams: SP }
           <option value="">ทุกจังหวัดในขอบเขต</option>
           {provinces.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.n})</option>)}
         </select>
-        <select name="step_group" defaultValue={sp.step_group ?? ""} className={input}>
-          <option value="">ทุกกลุ่มขั้นตอน</option>
-          {groups.map((g) => <option key={g.code} value={g.code}>{g.label}</option>)}
+        <select name="step" defaultValue={sp.step ?? ""} className={input}>
+          <option value="">ทุกขั้นตอน</option>
+          {steps.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
           <option value="none">ไม่มีข้อมูล</option>
         </select>
         <label className="flex items-center gap-1">
