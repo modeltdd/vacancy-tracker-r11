@@ -1,6 +1,7 @@
 import type { Db } from "../db";
 import { findActiveAppUser } from "../auth/app-user";
 import type { AppUser, IdentityResolver } from "../auth/types";
+import { qualityReport } from "../quality/report";
 import {
   AccessError,
   ConflictError,
@@ -74,6 +75,18 @@ export function makeHandlers(deps: HandlerDeps) {
       if (!a.ok) return a.res;
       try {
         return jsonResponse(200, await getVacancy(a.db, a.user, id));
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+
+    /** GET /api/quality — import reconciliation + data quality (admin only: covers rows outside any scope) */
+    async quality(req: Request): Promise<Response> {
+      const a = await authenticate(deps, req);
+      if (!a.ok) return a.res;
+      if (a.user.role !== "admin") return jsonResponse(403, { error: "forbidden" });
+      try {
+        return jsonResponse(200, await qualityReport(a.db));
       } catch (e) {
         return errorResponse(e);
       }

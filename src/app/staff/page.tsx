@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { findActiveAppUser } from "@/lib/auth/app-user";
 import { getDb } from "@/lib/db";
@@ -44,7 +45,12 @@ export default async function StaffHome() {
           </li>
         ))}
       </ul>
-      <p className="mt-6 text-sm text-slate-500">หน้ารายการ/บันทึก/รอตรวจ จะทำในงานถัดไป (REGI-6)</p>
+      {user.role === "admin" && (
+        <Link href="/staff/quality" className="mt-6 inline-block text-teal-700 underline dark:text-teal-400">
+          รายงานนำเข้าและคุณภาพข้อมูล / รายการรอตรวจ →
+        </Link>
+      )}
+      <p className="mt-6 text-sm text-slate-500">หน้ารายการ/บันทึก จะทำในงานถัดไป (REGI-6)</p>
     </main>
   );
 }
