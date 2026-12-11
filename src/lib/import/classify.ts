@@ -65,7 +65,11 @@ export interface ClassifiedRow extends SheetRow {
   flags: Flag[];
 }
 
-const DATA_COLS: Col[] = "ABCDEFGHIJKLMNOPQRSTUVW".split("") as Col[];
+/**
+ * Columns that carry entered data. X/Y are formulas copied down the sheet (COUNTA / IF), so a row
+ * that only has X/Y is "blank". Z (หมายเหตุ) is entered data: a row with only a note is "incomplete".
+ */
+export const DATA_COLS: Col[] = "ABCDEFGHIJKLMNOPQRSTUVWZ".split("") as Col[];
 
 export function rowKind(raw: RawRow): RowKind {
   if (cellValue(raw.B) !== null) return "vacancy";
@@ -220,10 +224,13 @@ export function classifyRows(rows: SheetRow[], master: MasterLabels): Classified
         detail: { T: stepLabel, U: durationLabel },
       });
     }
-    const nonDates: Record<string, string> = {};
-    if (v("V") !== null && proposalDate === null && !datesOutOfOrder) nonDates.V = rawV!;
-    if (v("W") !== null && effectiveDate === null && !datesOutOfOrder) nonDates.W = rawW!;
-    if (Object.keys(nonDates).length) r.flags.push({ code: "non_date_value", detail: { columns: nonDates } });
+    // one flag per CELL (V and W counted separately); unique rows are derived in the report
+    if (v("V") !== null && proposalDate === null && !datesOutOfOrder) {
+      r.flags.push({ code: "non_date_value", detail: { column: "V", value: rawV } });
+    }
+    if (v("W") !== null && effectiveDate === null && !datesOutOfOrder) {
+      r.flags.push({ code: "non_date_value", detail: { column: "W", value: rawW } });
+    }
   }
   return out;
 }

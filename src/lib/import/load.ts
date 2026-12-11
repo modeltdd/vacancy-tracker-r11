@@ -11,6 +11,8 @@ export interface ImportOptions {
 }
 
 export interface ImportResult {
+  /** true when this exact file (same SHA-256) was already imported: nothing was written */
+  skipped: boolean;
   batchId: string;
   sha256: string;
   sourceRows: number;
@@ -19,6 +21,9 @@ export interface ImportResult {
   vacanciesWithReviewFlag: number;
   vacanciesClean: number;
   flagCounts: Record<string, number>;
+  /** sheet rows that were stored but did not become vacancies */
+  blankRows: number[];
+  incompleteRows: number[];
 }
 
 export function sha256(bytes: Buffer): string {
@@ -77,9 +82,14 @@ export async function importWorkbook(db: Db, wb: ParsedWorkbook, opts: ImportOpt
   const fiscalYear = opts.fiscalYear ?? 2570;
 
   return db.transaction(async (tx) => {
-    const existing = await tx.query<{ n: number }>(`select count(*)::int as n from vacancy`);
+    // Re-importing the same file is a no-op (no duplicate rows). A different file needs an explicit --reset.
+    await tx.query(`lock table import_batch in exclusive mode`);
+    const prev = await tx.query<{ id: string; stats: ImportResult }>(
+      `select id, stats from import_batch where source_sha256 = $1 order by imported_at desc limit 1`, [fileSha]);
+    if (prev.length) return { ...prev[0].stats, skipped: true, batchId: prev[0].id };
+    const existing = await tx.query<{ n: number }>(`select count(*)::int as n from source_row`);
     if (existing[0].n > 0) {
-      throw new Error("vacancy table is not empty — run the import with --reset to start from a clean data set");
+      throw new Error("data from a different source file is already imported — run the import with --reset to replace it");
     }
 
     const master = await loadMasterLabels(tx);
@@ -245,6 +255,7 @@ export async function importWorkbook(db: Db, wb: ParsedWorkbook, opts: ImportOpt
     const withReview = vac.filter((r) => r.flags.some((f) => reviewCodes.has(f.code))).length;
 
     const result: ImportResult = {
+      skipped: false,
       batchId: batch.id,
       sha256: fileSha,
       sourceRows: rows.length,
@@ -253,6 +264,8 @@ export async function importWorkbook(db: Db, wb: ParsedWorkbook, opts: ImportOpt
       vacanciesWithReviewFlag: withReview,
       vacanciesClean: inserted.length - withReview,
       flagCounts,
+      blankRows: rows.filter((r) => r.kind === "blank").map((r) => r.sheetRowNo),
+      incompleteRows: rows.filter((r) => r.kind === "incomplete").map((r) => r.sheetRowNo),
     };
     await tx.query(`update import_batch set stats = $2::jsonb where id = $1`, [batch.id, json(result)]);
     return result;

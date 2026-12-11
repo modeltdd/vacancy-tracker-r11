@@ -34,6 +34,7 @@ try {
   console.log(`source sha256 before: ${shaBefore}`);
   console.log(`source sha256 after : ${shaAfter} ${shaBefore === shaAfter ? "(unchanged)" : "(CHANGED!)"}`);
   if (shaBefore !== shaAfter) process.exitCode = 1;
+  if (result.skipped) console.log(`ไฟล์นี้ (sha256 เดิม) นำเข้าแล้วใน batch ${result.batchId} — ไม่เพิ่มข้อมูลซ้ำ`);
   console.log(JSON.stringify(result, null, 2));
   await printExceptionReport(db);
 } finally {
