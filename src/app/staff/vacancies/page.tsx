@@ -28,7 +28,7 @@ export default async function VacancyList({ searchParams }: { searchParams: SP }
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
       <StaffHeader email={user.email} role={user.role} />
-      <h1 className="mt-6 text-xl font-semibold">รายการตำแหน่ง ({items.length})</h1>
+      <h1 className="mt-6 text-xl font-semibold">รายการตำแหน่ง {items.length} รายการ</h1>
       <form className="mt-4 flex flex-wrap gap-2 text-sm" method="get">
         <input name="q" defaultValue={sp.q} placeholder="ค้นหาเลขตำแหน่ง / ชื่อหน่วย" className={input} />
         <select name="province_id" defaultValue={sp.province_id ?? ""} className={input}>

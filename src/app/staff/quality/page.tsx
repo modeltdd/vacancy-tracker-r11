@@ -31,8 +31,8 @@ export default async function QualityPage() {
       <section className={card}>
         <h2 className="font-semibold">กระทบยอด</h2>
         <ul className="mt-2 space-y-1 text-sm">
-          <li>แถวต้นทาง <b>{q.sourceRows.total}</b> = ตำแหน่ง {q.sourceRows.vacancy} + มีข้อมูลแต่ไม่มีเลขตำแหน่ง {q.sourceRows.incomplete} + แถวว่าง {q.sourceRows.blank}</li>
-          <li>ตำแหน่ง <b>{q.vacancies.total}</b> = ไม่มีธงรอตรวจ {q.vacancies.clean} + รอตรวจ {q.vacancies.reviewItems} (นับรหัสรายการไม่ซ้ำ)</li>
+          <li>แถวต้นทาง <b>{q.sourceRows.total}</b> = รายการตำแหน่ง {q.sourceRows.vacancy} + มีข้อมูลแต่ไม่มีเลขตำแหน่ง (ข้อยกเว้น) {q.sourceRows.incomplete} + แถวว่าง {q.sourceRows.blank}</li>
+          <li>รายการตำแหน่ง <b>{q.vacancies.total}</b> รายการ = ไม่มีธงรอตรวจ {q.vacancies.clean} + รอตรวจ {q.vacancies.reviewItems} (นับรหัสรายการไม่ซ้ำ)</li>
           <li>แถวรอตรวจที่ไม่ได้เป็นตำแหน่ง: {q.reviewRowsWithoutVacancy}</li>
           <li>แถวว่าง (เก็บไว้ ไม่สร้างตำแหน่ง): {q.blankRows.join(", ") || "-"}</li>
           {q.incompleteRows.map((r) => (
@@ -47,7 +47,7 @@ export default async function QualityPage() {
         <h2 className="font-semibold">ธง (แยกจำนวนธงออกจากจำนวนรายการ)</h2>
         <table className="mt-2 w-full text-sm">
           <thead className="text-left text-slate-500">
-            <tr><th className="py-1">ธง</th><th>ระดับ</th><th className="text-right">จำนวนธง</th><th className="text-right">แถวไม่ซ้ำ</th><th className="text-right">ตำแหน่งไม่ซ้ำ</th></tr>
+            <tr><th className="py-1">ธง</th><th>ระดับ</th><th className="text-right">จำนวนธง</th><th className="text-right">แถวไม่ซ้ำ</th><th className="text-right">รายการตำแหน่งไม่ซ้ำ</th></tr>
           </thead>
           <tbody>
             {q.flags.map((f) => (
@@ -68,7 +68,10 @@ export default async function QualityPage() {
       </section>
 
       <section className={card}>
-        <h2 className="font-semibold">รายการรอตรวจ ({review.length})</h2>
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-semibold">รายการรอตรวจ ({review.length})</h2>
+          <a href="/api/review-form" className="text-sm text-teal-700 underline dark:text-teal-400">ดาวน์โหลดแบบตอบสำหรับเจ้าของข้อมูล (.xlsx)</a>
+        </div>
         <ul className="mt-2 divide-y divide-slate-100 text-sm dark:divide-slate-800">
           {review.map((v) => (
             <li key={v.id} className="flex justify-between py-1.5">

@@ -232,3 +232,13 @@ describe("list filters", () => {
     expect(q).toHaveLength(3);
   });
 });
+
+describe("review form download", () => {
+  it("401 without login, 403 for staff, xlsx for admin", async () => {
+    expect((await h.reviewForm(req("/api/review-form"))).status).toBe(401);
+    expect((await h.reviewForm(req("/api/review-form", "staffA"))).status).toBe(403);
+    const res = await h.reviewForm(req("/api/review-form", "admin"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("spreadsheetml");
+  });
+});

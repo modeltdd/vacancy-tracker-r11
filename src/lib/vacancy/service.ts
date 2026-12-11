@@ -261,3 +261,38 @@ export async function masterOptions(db: Queryable) {
     `select id, code, label, kind, months, fixed_due::text from duration order by sort_order`);
   return { steps, durations };
 }
+
+export interface DueSummary {
+  ruleConfirmed: boolean;
+  total: number;
+  /** items whose due date can be computed under the confirmed rule (0 while unconfirmed) */
+  assessable: number;
+  unassessable: number;
+  /** null while the rule is unconfirmed — show "ยังไม่ยืนยันเกณฑ์", never 0 */
+  overdue: number | null;
+  onTrack: number | null;
+}
+
+export async function dueSummary(db: Queryable, user: AppUser | null, asOf = todayBangkok()): Promise<DueSummary> {
+  const scope = user ? scopePredicate(user, 2) : { sql: "true", params: [] };
+  const [rule] = await db.query<{ confirmed: boolean; start_date: string | null }>(
+    `select confirmed, start_date::text from due_rule where id = 1`);
+  const [r] = await db.query<{ total: number; unassessable: number; overdue: number; on_track: number }>(
+    `select count(*)::int total,
+            count(*) filter (where d.status = 'unassessable')::int unassessable,
+            count(*) filter (where d.status = 'overdue')::int overdue,
+            count(*) filter (where d.status = 'on_track')::int on_track
+     from vacancy v join vacancy_due_status($1::date) d on d.vacancy_id = v.id
+     where ${scope.sql}`,
+    [asOf, ...scope.params],
+  );
+  const confirmed = !!rule?.confirmed && !!rule.start_date;
+  return {
+    ruleConfirmed: confirmed,
+    total: r.total,
+    assessable: r.total - r.unassessable,
+    unassessable: r.unassessable,
+    overdue: confirmed ? r.overdue : null,
+    onTrack: confirmed ? r.on_track : null,
+  };
+}

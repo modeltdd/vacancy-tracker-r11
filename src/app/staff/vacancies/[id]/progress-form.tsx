@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { thaiDate } from "@/lib/thai-date";
 import { progressWarnings, type DurationRef } from "@/lib/vacancy/consistency";
 
 interface Props {
@@ -89,9 +90,11 @@ export function ProgressForm({ vacancyId, version, initial, steps, durations }: 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">วันที่เสนอประกาศ/คำสั่ง (V)
           <input type="date" value={form.proposal_date} onChange={set("proposal_date")} className={input} />
+          <span className="text-xs text-slate-500">{form.proposal_date ? `พ.ศ.: ${thaiDate(form.proposal_date)}` : "ไม่ระบุ"}</span>
         </label>
         <label className="block">วันที่คำสั่งมีผล (W)
           <input type="date" value={form.effective_date} onChange={set("effective_date")} className={input} />
+          <span className="text-xs text-slate-500">{form.effective_date ? `พ.ศ.: ${thaiDate(form.effective_date)}` : "ไม่ระบุ"}</span>
         </label>
       </div>
       <label className="block">หมายเหตุ (Z)

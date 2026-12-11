@@ -13,6 +13,8 @@ import { qualityReport } from "../src/lib/quality/report";
 import { COLUMNS } from "../src/lib/import/workbook";
 import { freshDb } from "./helpers/db";
 import { readSheetXml } from "./helpers/xlsx-xml";
+import { reviewFormRows } from "../src/lib/quality/review-form";
+import { dueSummary } from "../src/lib/vacancy/service";
 
 const file = process.env.SOURCE_XLSX;
 
@@ -129,6 +131,14 @@ describe.skipIf(!file)("real source workbook", () => {
     const rows = await db.query<{ status: string; n: number }>(
       `select status, count(*)::int n from vacancy_due_status('2026-11-26') group by 1 order by 1`);
     expect(Object.fromEntries(rows.map((r) => [r.status, r.n]))).toEqual({ unassessable: 507 });
+  });
+
+  it("review answer form covers every open flag (372 rows) and due summary is 'ยังไม่ยืนยันเกณฑ์'", async () => {
+    const rows = await reviewFormRows(db);
+    expect(rows).toHaveLength(372); // 2 no-B + 2 dup + 1 "นอก" + 14 unit + 1 T/U + 352 V/W cells
+    const dupNo = rows.find((r) => r.issue === "เลขตำแหน่งซ้ำ")!.positionNo; // read from data, never hard-coded
+    expect(rows.filter((r) => r.positionNo === dupNo)).toHaveLength(5); // dup ×2, "นอก", unknown unit ×2
+    expect(await dueSummary(db, null, "2026-11-26")).toMatchObject({ ruleConfirmed: false, overdue: null, unassessable: 507 });
   });
 
   it("source file checksum unchanged", async () => {

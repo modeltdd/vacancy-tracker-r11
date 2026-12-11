@@ -2,6 +2,7 @@ import type { Db } from "../db";
 import { findActiveAppUser } from "../auth/app-user";
 import type { AppUser, IdentityResolver } from "../auth/types";
 import { qualityReport } from "../quality/report";
+import { buildReviewFormXlsx } from "../quality/review-form";
 import {
   AccessError,
   ConflictError,
@@ -88,6 +89,26 @@ export function makeHandlers(deps: HandlerDeps) {
       if (a.user.role !== "admin") return jsonResponse(403, { error: "forbidden" });
       try {
         return jsonResponse(200, await qualityReport(a.db));
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+
+    /** GET /api/review-form — answer sheet (xlsx) for the data owner; admin only */
+    async reviewForm(req: Request): Promise<Response> {
+      const a = await authenticate(deps, req);
+      if (!a.ok) return a.res;
+      if (a.user.role !== "admin") return jsonResponse(403, { error: "forbidden" });
+      try {
+        const buf = await buildReviewFormXlsx(a.db);
+        return new Response(new Uint8Array(buf), {
+          status: 200,
+          headers: {
+            "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "content-disposition": `attachment; filename="review-form.xlsx"`,
+            "cache-control": "no-store",
+          },
+        });
       } catch (e) {
         return errorResponse(e);
       }

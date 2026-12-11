@@ -5,6 +5,7 @@ import { AccessError, getVacancy, masterOptions } from "@/lib/vacancy/service";
 import { NoAccess } from "../../no-access";
 import { StaffHeader } from "../../staff-header";
 import { ProgressForm } from "./progress-form";
+import { thaiDate } from "@/lib/thai-date";
 
 export const dynamic = "force-dynamic";
 
@@ -85,8 +86,8 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
         <dl>
           {field("ขั้นตอน (T)", row.step, row.raw_t)}
           {field("ระยะเวลา (U)", row.duration ? `${row.duration}${row.duration_kind === "fixed_date" ? ` (วันที่กำหนด ${row.duration_fixed_due})` : ""}` : null, row.raw_u)}
-          {field("วันที่เสนอประกาศ/คำสั่ง (V)", row.proposal_date, row.raw_v)}
-          {field("วันที่คำสั่งมีผล (W)", row.effective_date, row.raw_w)}
+          {field("วันที่เสนอประกาศ/คำสั่ง (V)", thaiDate(row.proposal_date as string | null) || null, row.raw_v)}
+          {field("วันที่คำสั่งมีผล (W)", thaiDate(row.effective_date as string | null) || null, row.raw_w)}
           {field("กำหนดเสร็จ", row.due_status_th)}
           {field("หมายเหตุ (Z)", row.note)}
         </dl>
@@ -107,8 +108,25 @@ export default async function VacancyDetail({ params }: { params: Promise<{ id: 
           steps={steps}
           durations={durations}
         />
-        <p className="mt-2 text-xs text-slate-500">ฉบับทดลอง: ช่องวันที่ยังแสดงเป็น ค.ศ. (ปฏิทิน พ.ศ. ทำใน REGI-6)</p>
+        <p className="mt-2 text-xs text-slate-500">ช่องเลือกวันที่ใช้ปฏิทินของเบราว์เซอร์ ระบบแสดงค่า พ.ศ. ใต้ช่อง และเก็บเป็น ค.ศ.</p>
       </section>
+
+      <details className="rounded-xl bg-white p-4 dark:bg-slate-900">
+        <summary className="cursor-pointer font-semibold">ค่าดิบจากไฟล์ต้นฉบับ (A–Z) · แถว {String(row.sheet_row_no)}</summary>
+        <table className="mt-2 w-full text-sm">
+          <tbody>
+            {Object.entries((row.source_raw as Record<string, { t: string; v: unknown; f?: string }>) ?? {})
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([col, c]) => (
+                <tr key={col} className="border-t border-slate-100 align-top dark:border-slate-800">
+                  <td className="w-10 py-1 font-mono text-slate-500">{col}</td>
+                  <td className="whitespace-pre-wrap">{c.v == null ? "(ว่าง)" : String(c.v)}</td>
+                  <td className="text-xs text-slate-500">{c.t}{c.f ? ` · =${c.f}` : ""}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </details>
 
       <section className="rounded-xl bg-white p-4 dark:bg-slate-900">
         <h2 className="mb-2 font-semibold">ประวัติการแก้ไข ({history.length})</h2>
