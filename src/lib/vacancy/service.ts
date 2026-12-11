@@ -1,0 +1,221 @@
+import { z } from "zod";
+import type { Db, Queryable } from "../db";
+import type { AppUser } from "../auth/types";
+import { scopePredicate } from "./scope";
+
+/** Today's date in Thailand (YYYY-MM-DD). */
+export function todayBangkok(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(now);
+}
+
+export class AccessError extends Error {
+  constructor(public status: 403 | 404, message: string) {
+    super(message);
+  }
+}
+export class ValidationError extends Error {
+  constructor(public issues: unknown) {
+    super("validation failed");
+  }
+}
+export class ConflictError extends Error {}
+
+export interface VacancyListItem {
+  id: string;
+  position_no: string | null;
+  province: string | null;
+  unit_name: string | null;
+  job_line: string | null;
+  step: string | null;
+  step_group: string | null;
+  due_status: string;
+  due_status_th: string;
+  open_flags: number;
+}
+
+export interface ListFilters {
+  provinceId?: number;
+  stepGroup?: string; // step_group.code, or 'none'
+  flagged?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export async function listVacancies(
+  db: Queryable,
+  user: AppUser,
+  f: ListFilters = {},
+  asOf = todayBangkok(),
+): Promise<VacancyListItem[]> {
+  const scope = scopePredicate(user, 2);
+  const params: unknown[] = [asOf, ...scope.params];
+  const where = [scope.sql];
+  if (f.provinceId !== undefined) {
+    params.push(f.provinceId);
+    where.push(`v.province_id = $${params.length}`);
+  }
+  if (f.stepGroup === "none") where.push(`p.step_id is null`);
+  else if (f.stepGroup) {
+    params.push(f.stepGroup);
+    where.push(`sg.code = $${params.length}`);
+  }
+  if (f.flagged) where.push(`exists (select 1 from review_flag rf join flag_type ft on ft.code = rf.flag_type
+                                     where rf.vacancy_id = v.id and rf.status = 'open' and ft.severity = 'review')`);
+  params.push(Math.min(f.limit ?? 100, 1000), f.offset ?? 0);
+  return db.query<VacancyListItem>(
+    `select v.id, v.position_no, pr.name as province, u.name as unit_name, jl.name as job_line,
+            s.label as step, sg.code as step_group, d.status as due_status, d.status_th as due_status_th,
+            (select count(*)::int from review_flag rf where rf.vacancy_id = v.id and rf.status = 'open') as open_flags
+     from vacancy v
+     join progress p on p.vacancy_id = v.id
+     left join province pr on pr.id = v.province_id
+     left join unit u on u.id = v.unit_id
+     left join job_line jl on jl.id = v.job_line_id
+     left join step s on s.id = p.step_id
+     left join step_group sg on sg.id = s.group_id
+     left join vacancy_due_status($1::date) d on d.vacancy_id = v.id
+     where ${where.join(" and ")}
+     order by pr.name nulls last, u.name nulls last, v.position_no
+     limit $${params.length - 1} offset $${params.length}`,
+    params,
+  );
+}
+
+/** Returns 'ok' when the vacancy exists and is in the user's scope; throws AccessError otherwise. */
+export async function assertVacancyAccess(db: Queryable, user: AppUser, vacancyId: string): Promise<void> {
+  if (!z.string().uuid().safeParse(vacancyId).success) throw new AccessError(404, "not found");
+  const scope = scopePredicate(user, 2);
+  const rows = await db.query<{ allowed: boolean }>(
+    `select (${scope.sql}) as allowed from vacancy v where v.id = $1`,
+    [vacancyId, ...scope.params],
+  );
+  if (!rows.length) throw new AccessError(404, "not found");
+  if (!rows[0].allowed) throw new AccessError(403, "forbidden");
+}
+
+export async function getVacancy(db: Queryable, user: AppUser, vacancyId: string, asOf = todayBangkok()) {
+  await assertVacancyAccess(db, user, vacancyId);
+  const [row] = await db.query(
+    `select v.*, pr.name as province, u.name as unit_name, u.parent_org, u.prefix,
+            jl.name as job_line, lr.code as letter_ref,
+            p.step_id, s.label as step, sg.code as step_group, p.duration_id, du.label as duration,
+            p.proposal_date::text, p.effective_date::text, p.note, p.raw_t, p.raw_u, p.raw_v, p.raw_w, p.raw_z,
+            p.version, p.updated_at, d.due_date::text, d.status as due_status, d.status_th as due_status_th,
+            sr.sheet_name, sr.sheet_row_no, sr.raw as source_raw
+     from vacancy v
+     join progress p on p.vacancy_id = v.id
+     join source_row sr on sr.id = v.source_row_id
+     left join province pr on pr.id = v.province_id
+     left join unit u on u.id = v.unit_id
+     left join job_line jl on jl.id = v.job_line_id
+     left join letter_ref lr on lr.id = v.letter_ref_id
+     left join step s on s.id = p.step_id
+     left join step_group sg on sg.id = s.group_id
+     left join duration du on du.id = p.duration_id
+     left join vacancy_due_status($2::date) d on d.vacancy_id = v.id
+     where v.id = $1`,
+    [vacancyId, asOf],
+  );
+  const flags = await db.query(
+    `select rf.id, rf.flag_type, ft.label_th, ft.severity, rf.detail, rf.status, rf.resolution_note
+     from review_flag rf join flag_type ft on ft.code = rf.flag_type
+     where rf.vacancy_id = $1 order by rf.created_at`,
+    [vacancyId],
+  );
+  return { ...row, flags };
+}
+
+/** Count per step group within the user's scope (or the whole data set when user is null). */
+export async function countByStepGroup(db: Queryable, user: AppUser | null) {
+  const scope = user ? scopePredicate(user, 1) : { sql: "true", params: [] };
+  return db.query<{ code: string; label: string; n: number }>(
+    `select coalesce(sg.code, 'none') as code, coalesce(sg.label, 'ไม่มีข้อมูล') as label, count(*)::int as n
+     from vacancy v
+     join progress p on p.vacancy_id = v.id
+     left join step s on s.id = p.step_id
+     left join step_group sg on sg.id = s.group_id
+     where ${scope.sql}
+     group by 1, 2, sg.sort_order
+     order by sg.sort_order nulls last`,
+    scope.params,
+  );
+}
+
+// ---------------------------------------------------------------- progress update
+
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "ต้องเป็นวันที่รูปแบบ YYYY-MM-DD (ค.ศ.)")
+  .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")) && new Date(s + "T00:00:00Z").toISOString().startsWith(s), "วันที่ไม่ถูกต้อง");
+
+export const progressPatchSchema = z
+  .object({
+    step_id: z.number().int().positive().nullable().optional(),
+    duration_id: z.number().int().positive().nullable().optional(),
+    proposal_date: isoDate.nullable().optional(),
+    effective_date: isoDate.nullable().optional(),
+    note: z.string().max(2000).nullable().optional(),
+    /** optimistic lock: the progress.version the client last saw */
+    version: z.number().int().positive(),
+    reason: z.string().max(500).optional(),
+  })
+  .strict();
+
+export type ProgressPatch = z.infer<typeof progressPatchSchema>;
+
+const EDITABLE = ["step_id", "duration_id", "proposal_date", "effective_date", "note"] as const;
+
+export async function updateProgress(db: Db, user: AppUser, vacancyId: string, body: unknown) {
+  const parsed = progressPatchSchema.safeParse(body);
+  if (!parsed.success) throw new ValidationError(parsed.error.issues);
+  const patch = parsed.data;
+
+  return db.transaction(async (tx) => {
+    await assertVacancyAccess(tx, user, vacancyId);
+    const [cur] = await tx.query<Record<string, unknown> & { version: number }>(
+      `select step_id, duration_id, proposal_date::text, effective_date::text, note, version
+       from progress where vacancy_id = $1 for update`,
+      [vacancyId],
+    );
+    if (cur.version !== patch.version) throw new ConflictError("ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่");
+
+    const next: Record<string, unknown> = { ...cur };
+    for (const k of EDITABLE) if (patch[k] !== undefined) next[k] = patch[k];
+
+    if (next.proposal_date && next.effective_date && String(next.proposal_date) > String(next.effective_date)) {
+      throw new ValidationError([{ path: ["proposal_date"], message: "วันที่เสนอประกาศ/คำสั่งต้องไม่หลังวันที่คำสั่งมีผล" }]);
+    }
+    if (next.step_id != null) {
+      const ok = await tx.query(`select 1 from step where id = $1`, [next.step_id]);
+      if (!ok.length) throw new ValidationError([{ path: ["step_id"], message: "ไม่พบขั้นตอนนี้" }]);
+    }
+    if (next.duration_id != null) {
+      const ok = await tx.query(`select 1 from duration where id = $1`, [next.duration_id]);
+      if (!ok.length) throw new ValidationError([{ path: ["duration_id"], message: "ไม่พบระยะเวลานี้" }]);
+    }
+
+    const changed = EDITABLE.filter((k) => (cur[k] ?? null) !== (next[k] ?? null));
+    if (!changed.length) return { changed: [], version: cur.version };
+
+    const [{ version }] = await tx.query<{ version: number }>(
+      `update progress
+         set step_id = $2, duration_id = $3, proposal_date = $4::date, effective_date = $5::date, note = $6,
+             version = version + 1, updated_by = $7, updated_at = now()
+       where vacancy_id = $1
+       returning version`,
+      [vacancyId, next.step_id ?? null, next.duration_id ?? null, next.proposal_date ?? null,
+        next.effective_date ?? null, next.note ?? null, user.id],
+    );
+    await tx.query(
+      `insert into change_log (vacancy_id, field, old_value, new_value, changed_by, reason)
+       select $1, x->>'field', x->>'old', x->>'new', $2, $3 from jsonb_array_elements($4::jsonb) as t(x)`,
+      [vacancyId, user.id, patch.reason ?? null,
+        JSON.stringify(changed.map((k) => ({
+          field: k,
+          old: cur[k] == null ? null : String(cur[k]),
+          new: next[k] == null ? null : String(next[k]),
+        })))],
+    );
+    return { changed, version };
+  });
+}
